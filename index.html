@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IC4 Ride Caller</title>
+<meta name="theme-color" content="#101214">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Plan: one dark world for a dim training room. The whole screen takes the colour of the
+   current effort zone so the stage is readable from the corner of the eye. Numbers in a
+   condensed face, sized to be read from the saddle. One screen, no scrolling while riding. */
+:root{
+  color-scheme:dark;
+  --ink:#f3f1ea; --dim:#a9a69b; --base:#101214; --panel:#1b1e22; --line:#30343a;
+  --rec:#6f9bd8; --z2:#3fbf8f; --tempo:#e2c04a; --ss:#f0913a; --thr:#ef5d43; --vo2:#e0489b;
+  --zone:var(--z2);
+  --display:"Barlow Condensed","Arial Narrow",Impact,sans-serif;
+  --body:"Barlow","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+[data-zone="rec"]{--zone:var(--rec)} [data-zone="z2"]{--zone:var(--z2)} [data-zone="tempo"]{--zone:var(--tempo)}
+[data-zone="ss"]{--zone:var(--ss)} [data-zone="thr"]{--zone:var(--thr)} [data-zone="vo2"]{--zone:var(--vo2)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--base);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.35;-webkit-tap-highlight-color:transparent;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+.label{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-zone="z2">
+
+<!-- ================= SETUP ================= -->
+<style>
+#setup{height:100%;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto}
+#setup h1{font-family:var(--display);font-weight:700;font-size:1.9rem;letter-spacing:.02em;line-height:1}
+#setup h1 span{color:var(--zone)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{padding:10px 14px;font-weight:600;min-width:58px}
+.chips button:disabled{opacity:.3;cursor:default}
+.chips button[aria-pressed="true"]{background:var(--ink);color:var(--base);border-color:var(--ink)}
+#types button{flex:1 1 44%;text-align:left;padding:9px 12px;border-left:6px solid var(--c)}
+#types button small{display:block;font-weight:400;color:var(--dim);font-size:.8rem}
+#types button[aria-pressed="true"] small{color:#444}
+.preview{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px 8px}
+.preview .chart{height:84px}
+#sum{font-size:.88rem;color:var(--dim);margin-top:6px}
+.opts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+.opts label{display:flex;flex-direction:column;gap:4px}
+.opts input,.opts select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:9.5rem}
+.opts input{width:5.5rem}
+#test{padding:9px 12px}
+#go{background:var(--zone);color:#0d0f10;border:0;font-family:var(--display);font-weight:700;font-size:1.7rem;letter-spacing:.06em;padding:14px;border-radius:14px}
+#calnote{font-size:.78rem;color:var(--dim)}
+</style>
+<main id="setup">
+  <h1>IC4 <span>Ride Caller</span></h1>
+  <div>
+    <div class="label" id="dl">Minutes, warm-up and cool-down included</div>
+    <div class="chips" id="durs" role="group" aria-labelledby="dl" style="margin-top:6px"></div>
+  </div>
+  <div>
+    <div class="label" id="tl">Workout</div>
+    <div class="chips" id="types" role="group" aria-labelledby="tl" style="margin-top:6px"></div>
+  </div>
+  <div class="preview">
+    <div class="chart" id="pchart"></div>
+    <div id="sum"></div>
+  </div>
+  <div class="opts">
+    <label><span class="label">FTP, watts</span><input id="ftp" type="number" inputmode="numeric" min="100" max="400" step="5" value="240"></label>
+    <label><span class="label">Announcements</span>
+      <select id="voice">
+        <option value="device">Phone voice + chimes</option>
+        <option value="claude">Claude voice + chimes</option>
+        <option value="chime">Chimes only</option>
+        <option value="off">Silent</option>
+      </select></label>
+    <label><span class="label">Cadence beat</span>
+      <select id="beat">
+        <option value="on">15 s at each change</option>
+        <option value="minute">Every minute, 10 s</option>
+        <option value="all">Whole ride</option>
+        <option value="off">Off</option>
+      </select></label>
+    <button id="test" type="button">Test sound</button>
+  </div>
+  <button id="go" type="button">START RIDE</button>
+  <p id="calnote">Dial numbers come from your own rides: 150 W at dial 15, 250 W at 30, 370 W at 45, all at 85 rpm. Faster legs at the same dial make more power, so each dial setting is paired with a cadence.</p>
+</main>
+
+<!-- ================= RIDE ================= -->
+<style>
+#ride{height:100%;padding:10px 14px 20px;display:grid;gap:8px;grid-template-rows:auto minmax(0,1.5fr) auto auto auto minmax(64px,.8fr) auto;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--zone) 34%,var(--base)) 0%,color-mix(in srgb,var(--zone) 10%,var(--base)) 70%);transition:background .6s}
+#ride.flash{animation:flash .9s 2}
+@keyframes flash{50%{background:var(--zone)}}
+#ride.soon #clock{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.45}}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#sname{font-family:var(--display);font-weight:700;font-size:clamp(1.5rem,6.5vmin,3rem);line-height:1;text-transform:uppercase;letter-spacing:.03em}
+#scount{font-size:.85rem;color:var(--ink);opacity:.8;white-space:nowrap;text-align:right}
+#clock{font-family:var(--display);font-weight:700;font-variant-numeric:tabular-nums;font-size:clamp(5rem,30vmin,15rem);line-height:.86;text-align:center;align-self:center;letter-spacing:-.01em}
+.tiles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.tile{background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:6px 4px 8px;text-align:center;min-width:0}
+.tile b{display:block;font-family:var(--display);font-weight:700;font-variant-numeric:tabular-nums;font-size:clamp(2.6rem,13.5vmin,6rem);line-height:.95}
+.tile b small{font-size:.32em;font-weight:600;color:var(--dim);margin-left:.15em}
+#cadtile{cursor:pointer}
+#effort{text-align:center;font-weight:500;font-size:clamp(.9rem,3.6vmin,1.25rem)}
+#effort i{font-style:normal;color:var(--dim)}
+#next{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.5);border-left:8px solid var(--nz,var(--line));border-radius:10px;padding:7px 12px}
+#narrow{font-family:var(--display);font-size:2rem;line-height:1;font-weight:700;width:1.1em;text-align:center}
+#next .label{display:block}
+#ntext{font-weight:600;font-size:clamp(1rem,4.2vmin,1.5rem);font-variant-numeric:tabular-nums}
+.chartwrap{display:flex;flex-direction:column;gap:3px;min-height:0}
+.chart{position:relative;display:flex;align-items:flex-end;gap:1px;flex:1;min-height:0}
+.chart .bar{background:var(--c);border-radius:3px 3px 0 0;min-width:1px}
+.chart .played{position:absolute;left:0;top:0;bottom:0;background:rgba(10,11,12,.62);border-right:2px solid var(--ink);pointer-events:none}
+.chart .dot{position:absolute;width:16px;height:16px;margin:0 0 -8px -8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px rgba(0,0,0,.55),0 0 14px 3px var(--zone);pointer-events:none}
+.scale{display:flex;justify-content:space-between;font-size:.8rem;color:var(--ink);opacity:.85;font-variant-numeric:tabular-nums}
+.ctl{display:grid;grid-template-columns:1fr 1.3fr 1fr 1fr 1fr;gap:6px}
+.ctl button{padding:11px 4px;font-weight:600;font-size:.95rem;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.18)}
+#pause{background:var(--ink);color:var(--base);border-color:var(--ink)}
+#awake{position:absolute;right:14px;bottom:3px;font-size:.62rem;color:var(--dim)}
+@media (orientation:landscape) and (min-width:640px){
+  #ride{grid-template-columns:1.05fr 1fr;grid-template-rows:auto minmax(0,1fr) auto auto;column-gap:16px}
+  .top{grid-column:1/3}
+  #clock{grid-column:1;grid-row:2;font-size:clamp(5rem,38vh,15rem)}
+  .tiles{grid-column:1;grid-row:3}
+  #effort{grid-column:1;grid-row:4}
+  #next{grid-column:2;grid-row:3}
+  .chartwrap{grid-column:2;grid-row:2}
+  .ctl{grid-column:2;grid-row:4}
+  .tile b{font-size:clamp(2.4rem,15vh,5.5rem)}
+}
+</style>
+<main id="ride" hidden>
+  <div class="top"><div id="sname"></div><div id="scount"></div></div>
+  <div id="clock" aria-live="off">0:00</div>
+  <div class="tiles">
+    <div class="tile"><span class="label">Dial</span><b id="dial">15</b></div>
+    <div class="tile" id="cadtile" role="button" tabindex="0" title="Tap to hear the beat"><span class="label">Cadence rpm</span><b id="cad">90</b></div>
+    <div class="tile" title="Match this on the bike console"><span class="label">Speed km/h</span><b id="spd">33.0</b></div>
+  </div>
+  <div id="effort"></div>
+  <div id="next"><div id="narrow"></div><div><span class="label" id="nlabel">Next</span><span id="ntext"></span></div></div>
+  <div class="chartwrap">
+    <div class="chart" id="rchart"></div>
+    <div class="scale"><span id="elapsed">0:00</span><span id="nudgeinfo"></span><span id="remain"></span></div>
+  </div>
+  <div class="ctl">
+    <button id="easier" type="button">Easier</button>
+    <button id="pause" type="button">Pause</button>
+    <button id="harder" type="button">Harder</button>
+    <button id="skip" type="button">Skip</button>
+    <button id="end" type="button">End</button>
+  </div>
+  <div id="awake"></div>
+</main>
+
+<!-- ================= DONE ================= -->
+<style>
+#done{height:100%;padding:24px 16px;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center}
+#done h2{font-family:var(--display);font-size:3rem;font-weight:700;line-height:1}
+#dstats{font-size:1.1rem}
+#done p{color:var(--dim);max-width:34ch}
+#again{padding:14px 26px;font-weight:600;font-size:1.1rem}
+</style>
+<main id="done" hidden>
+  <h2>Ride complete</h2>
+  <div id="dstats"></div>
+  <p>These are planned figures. Your watch holds the real power and heart rate.</p>
+  <button id="again" type="button">New ride</button>
+</main>
+
+<video id="nosleep" playsinline loop style="position:fixed;width:1px;height:1px;opacity:.01;pointer-events:none"></video>
+
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+
+/* ---------- calibration: watts at 85 rpm per dial setting, from Arun's rides ---------- */
+var CAL=[[15,150],[20,183],[25,215],[30,250],[40,330],[45,370]];
+function p85(dial){
+  if(dial<=15) return Math.max(20,150-(15-dial)*6.6);
+  for(var i=1;i<CAL.length;i++){ if(dial<=CAL[i][0]){var a=CAL[i-1],b=CAL[i];return a[1]+(b[1]-a[1])*(dial-a[0])/(b[0]-a[0]);} }
+  return 370+(dial-45)*8;
+}
+function dialFor85(p){
+  if(p<=150) return 15-(150-p)/6.6;
+  for(var i=1;i<CAL.length;i++){ if(p<=CAL[i][1]){var a=CAL[i-1],b=CAL[i];return a[0]+(b[0]-a[0])*(p-a[1])/(b[1]-a[1]);} }
+  return 45+(p-370)/8;
+}
+function cadF(c){return Math.pow(c/85,1.5)}
+function dialOf(s){return Math.min(100,Math.max(1,Math.round(dialFor85(s.pct*S.ftp/cadF(s.cad)))+S.nudge))}
+function speedOf(s){return (4.668*Math.pow(p85(dialOf(s))*cadF(s.cad),.381)).toFixed(1)}
+function wattsOf(s){return Math.round(p85(dialOf(s))*cadF(s.cad)/5)*5}
+
+/* ---------- zones ---------- */
+var Z={rec:{n:"Recovery",rpe:"2",hr:"under 120"},z2:{n:"Endurance",rpe:"3 to 4",hr:"120 to 135"},
+  tempo:{n:"Tempo",rpe:"5",hr:"135 to 148"},ss:{n:"Sweet spot",rpe:"6 to 7",hr:"145 to 156"},
+  thr:{n:"Threshold",rpe:"8",hr:"155 to 165"},vo2:{n:"VO2 max",rpe:"9",hr:"lags, ignore it"}};
+function zoneOf(p){return p<.6?"rec":p<.76?"z2":p<.88?"tempo":p<.95?"ss":p<1.06?"thr":"vo2"}
+function st(name,min,pct,cad){return {name:name,dur:Math.round(min*60),pct:pct,cad:cad,zone:zoneOf(pct)}}
+
+/* ---------- workout library ---------- */
+var TYPES=[
+ {id:"endurance",n:"Endurance",d:"Steady Z2, small cadence shifts",z:"z2"},
+ {id:"tempo",n:"Tempo",d:"Long blocks at 80%",z:"tempo"},
+ {id:"sweet",n:"Sweet spot",d:"8 to 12 min blocks at 90%",z:"ss"},
+ {id:"threshold",n:"Threshold",d:"5 to 6 min at FTP",z:"thr"},
+ {id:"vo2",n:"VO2 max",d:"3 min hard, 3 min easy",z:"vo2"},
+ {id:"cadence",n:"Cadence drill",d:"Z2 power, 80 to 100 rpm",z:"z2"},
+ {id:"recovery",n:"Recovery",d:"Easy spin only",z:"rec"},
+ {id:"ftptest",n:"FTP test",d:"Guided 20 min test, fixed 50 min",z:"thr",fixed:50}
+];
+function typeOf(id){return TYPES.filter(function(x){return x.id===id})[0]||TYPES[0]}
+function curDur(){return typeOf(S.type).fixed||S.dur}
+var DURS=[20,30,40,50,60];
+function intervals(M,work,rest,wName,pct,cad,cap){
+  var reps=Math.floor((M+rest)/(work+rest)); if(cap) reps=Math.min(reps,cap);
+  var out=[];
+  if(reps<1){out.push(st(wName,M,pct,cad));return out;}
+  var left=M-(reps*work+(reps-1)*rest);
+  if(left>=1) out.push(st("Settle in",left,.66,90));
+  for(var i=1;i<=reps;i++){
+    out.push(st(wName+" "+i+" of "+reps,work,pct,cad));
+    if(i<reps) out.push(st("Easy spin",rest,.55,85));
+  }
+  return out;
+}
+function build(type,D){
+  if(type==="ftptest") return [
+    st("Warm-up",3,.50,85),st("Warm-up, build",3,.60,88),st("Warm-up, ready",2,.70,90),
+    st("Opener 1 of 3, fast legs",1,1.0,95),st("Easy spin",1,.50,85),
+    st("Opener 2 of 3, fast legs",1,1.0,95),st("Easy spin",1,.50,85),
+    st("Opener 3 of 3, fast legs",1,1.0,95),st("Easy spin",1,.50,85),
+    st("Hard primer",5,1.05,90),st("Easy spin, reset",5,.50,85),
+    st("Test 1 of 4, hold back",5,1.03,90),st("Test 2 of 4, settle in",5,1.05,90),
+    st("Test 3 of 4, add a click if you can",5,1.05,90),st("Test 4 of 4, empty the tank",5,1.07,90),
+    st("Cool-down",3,.50,85),st("Cool-down, easy",3,.45,80)];
+  var w=D<=20?4:5,c=D<=20?4:5,M=D-w-c,main=[],i,t;
+  var warm=w===4?[st("Warm-up",2,.5,85),st("Warm-up, build",2,.6,88)]
+                :[st("Warm-up",2,.5,85),st("Warm-up, build",2,.58,88),st("Warm-up, ready",1,.65,90)];
+  var cool=c===4?[st("Cool-down",2,.52,85),st("Cool-down, easy",2,.45,80)]
+                :[st("Cool-down",3,.52,85),st("Cool-down, easy",2,.45,80)];
+  if(type==="endurance"){ i=0; t=M; while(t>0){var b=t>=8?5:t; main.push(i%2?st("Steady, quicker legs",b,.70,92):st("Steady",b,.66,88)); t-=b;i++;} }
+  else if(type==="tempo") main=intervals(M,M>=40?10:8,3,"Tempo",.80,85);
+  else if(type==="sweet") main=intervals(M,M<25?8:M<45?10:12,4,"Sweet spot",.90,85);
+  else if(type==="threshold") main=intervals(M,M>=40?6:5,3,"Threshold",1.0,88);
+  else if(type==="vo2") main=intervals(M,3,3,"Hard",1.10,90,6);
+  else if(type==="cadence"){ t=M; while(t>=4){main.push(st("Slow, strong legs",2,.66,80),st("Fast spin",1,.66,100),st("Smooth",1,.66,90));t-=4;} if(t>0) main.push(st("Steady",t,.66,88)); }
+  else { i=0;t=M; while(t>0){var r=t>=8?5:t; main.push(st("Easy spin",r,.55,i%2?90:85)); t-=r;i++;} }
+  return warm.concat(main,cool);
+}
+
+/* ---------- state ---------- */
+var S={type:"endurance",dur:30,ftp:240,voice:"device",beat:"minute",nudge:0};
+try{var sv=JSON.parse(localStorage.getItem("ic4caller")||"{}");["type","dur","ftp","voice","beat"].forEach(function(k){if(sv[k]!=null)S[k]=sv[k]});if(!sv.v2){if(sv.ftp===235)S.ftp=240;if(sv.beat==="on")S.beat="minute";}}catch(e){}
+function save(){try{localStorage.setItem("ic4caller",JSON.stringify({v2:1,type:S.type,dur:S.dur,ftp:S.ftp,voice:S.voice,beat:S.beat}))}catch(e){}}
+var W=[],TOTAL=0,R=null;
+
+/* ---------- helpers ---------- */
+function mmss(s){s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+":"+("0"+s%60).slice(-2)}
+function sayDur(s){var m=Math.floor(s/60),r=s%60;return (m?m+(m===1?" minute":" minutes"):"")+(m&&r?" ":"")+(r?r+" seconds":"")}
+function drawChart(el,stages){
+  el.textContent="";
+  stages.forEach(function(s){var b=document.createElement("div");b.className="bar";b.style.flex=s.dur+" 1 0";
+    b.style.height=Math.min(100,s.pct/1.2*100)+"%";b.style.setProperty("--c","var(--"+s.zone+")");el.appendChild(b);});
+}
+
+/* ---------- setup screen ---------- */
+function chip(parent,label,sub,on,color,fn){
+  var b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",on?"true":"false");
+  b.textContent=label; if(color)b.style.setProperty("--c","var(--"+color+")");
+  if(sub){var sm=document.createElement("small");sm.textContent=sub;b.appendChild(sm);}
+  b.addEventListener("click",fn);parent.appendChild(b);
+}
+function renderSetup(){
+  var d=$("durs"),t=$("types");d.textContent="";t.textContent="";
+  var fx=typeOf(S.type).fixed;
+  DURS.forEach(function(m){chip(d,String(m),null,!fx&&S.dur===m,null,function(){S.dur=m;save();renderSetup();});});
+  if(fx){[].forEach.call(d.children,function(b){b.disabled=true});chip(d,fx+" fixed",null,true,null,function(){});}
+  TYPES.forEach(function(ty){chip(t,ty.n,ty.d,S.type===ty.id,ty.z,function(){S.type=ty.id;save();renderSetup();});});
+  S.nudge=0; W=build(S.type,curDur()); TOTAL=W.reduce(function(a,s){return a+s.dur},0);
+  drawChart($("pchart"),W);
+  var kj=0,hard=0,dmin=999,dmax=0;
+  W.forEach(function(s){kj+=s.pct*S.ftp*s.dur/1000;if(s.pct>=.76)hard+=s.dur;var dl=dialOf(s);dmin=Math.min(dmin,dl);dmax=Math.max(dmax,dl);});
+  $("sum").textContent=W.length+" stages, dial "+dmin+" to "+dmax+", "+Math.round(hard/60)+" min above Z2, about "+Math.round(kj)+" kJ"+
+    (fx?". Ride it fresh. The 20 min block is all-out and self-paced: the dial shown is a starting point, change it on the bike and tap Easier or Harder to match. FTP = average power of the four test stages x 0.95, read from the watch file.":"");
+  document.body.dataset.zone=typeOf(S.type).z;
+}
+$("ftp").value=S.ftp;$("voice").value=S.voice;$("beat").value=S.beat;
+$("ftp").addEventListener("change",function(){var v=parseInt(this.value,10);if(v>=100&&v<=400){S.ftp=v;save();renderSetup();}else this.value=S.ftp;});
+$("voice").addEventListener("change",function(){S.voice=this.value;save();});
+$("beat").addEventListener("change",function(){S.beat=this.value;save();});
+
+/* ---------- sound ---------- */
+var AC=null,TTS=null;
+if(window.claude&&window.claude.use){try{window.claude.use("tts").then(function(t){TTS=t}).catch(function(){})}catch(e){}}
+function audio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();}catch(e){}return AC}
+function tone(freq,at,len,vol,type){
+  if(S.voice==="off"||!AC)return;
+  try{var o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+at;o.type=type||"sine";o.frequency.value=freq;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol||.35,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+len);
+    o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+len+.05);}catch(e){}
+}
+function tick(){tone(880,0,.12,.3)}
+function changeChime(dir){ // rising = harder, falling = easier, level = same dial
+  var f=dir>0?[523,659,784]:dir<0?[784,659,523]:[659,659,659];
+  tone(f[0],0,.22,.4,"triangle");tone(f[1],.18,.22,.4,"triangle");tone(f[2],.36,.5,.45,"triangle");
+}
+function beat(cad,secs){ if(!AC||S.voice==="off")return; var n=Math.floor(secs*cad/60); for(var i=0;i<n;i++)tone(1400,i*60/cad,.04,.16,"square"); }
+function say(text){
+  if(S.voice==="device"&&"speechSynthesis" in window){
+    try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(text);u.rate=1.05;u.lang="en-US";speechSynthesis.speak(u);return;}catch(e){}
+  }
+  if((S.voice==="claude"||S.voice==="device")&&TTS){try{TTS.speak(text,{rate:1.1,language:"en"}).catch(function(){})}catch(e){}}
+}
+$("test").addEventListener("click",function(){audio();changeChime(1);setTimeout(function(){say("Dial 15, cadence 90. Sound is working.")},900);});
+
+/* ---------- keep the screen on ---------- */
+var WL=null,wantAwake=false;
+function awakeMsg(ok){$("awake").textContent=ok?"Screen stays on":"Screen may dim: raise the phone display timeout";}
+function backupAwake(){
+  try{var c=document.createElement("canvas");c.width=c.height=2;var x=c.getContext("2d");
+    setInterval(function(){x.fillStyle=Math.random()>.5?"#000":"#010101";x.fillRect(0,0,2,2)},1000);
+    var ms=c.captureStream(1);
+    if(AC){var d=AC.createMediaStreamDestination(),g=AC.createGain();g.gain.value=0;g.connect(d);var o=AC.createOscillator();o.connect(g);o.start();d.stream.getAudioTracks().forEach(function(t){ms.addTrack(t)});}
+    var v=$("nosleep");v.srcObject=ms;v.play().catch(function(){});}catch(e){}
+  awakeMsg(false);
+}
+function keepAwake(){
+  wantAwake=true;
+  if("wakeLock" in navigator){
+    navigator.wakeLock.request("screen").then(function(l){WL=l;awakeMsg(true);l.addEventListener("release",function(){WL=null});}).catch(backupAwake);
+  } else backupAwake();
+}
+function letSleep(){wantAwake=false;try{if(WL)WL.release()}catch(e){}WL=null;try{$("nosleep").pause();$("nosleep").srcObject=null}catch(e){}}
+document.addEventListener("visibilitychange",function(){if(wantAwake&&!WL&&document.visibilityState==="visible"&&"wakeLock" in navigator)navigator.wakeLock.request("screen").then(function(l){WL=l;awakeMsg(true)}).catch(function(){});});
+
+/* ---------- ride engine ---------- */
+function show(id){["setup","ride","done"].forEach(function(k){$(k).hidden=k!==id});}
+function elapsedNow(){return ((R.pausedAt||Date.now())-R.start-R.paused)/1000+R.skip}
+function locate(t){var acc=0;for(var i=0;i<W.length;i++){if(t<acc+W[i].dur)return {i:i,into:t-acc,left:acc+W[i].dur-t};acc+=W[i].dur;}return null}
+function describe(s,prev){
+  var d=dialOf(s),txt=s.name+". ";
+  if(prev){var pd=dialOf(prev);txt+=d>pd?"Dial up to "+d:d<pd?"Dial down to "+d:"Dial stays at "+d;}else txt+="Dial "+d;
+  return txt+", cadence "+s.cad+", speed "+speedOf(s)+", for "+sayDur(s.dur)+".";
+}
+function paintStage(p){
+  var s=W[p.i],nx=W[p.i+1],z=Z[s.zone];
+  document.body.dataset.zone=s.zone;
+  $("sname").textContent=s.name;
+  $("scount").textContent="Stage "+(p.i+1)+" of "+W.length;
+  $("dial").textContent=dialOf(s);$("cad").textContent=s.cad;$("spd").textContent=speedOf(s);
+  $("effort").textContent="";
+  var e=$("effort");e.append(z.n+" · ");var a=document.createElement("i");a.textContent="effort ";e.append(a,z.rpe+"/10 · ");
+  var b=document.createElement("i");b.textContent="about ";e.append(b,wattsOf(s)+" W · ");var c=document.createElement("i");c.textContent="HR ";e.append(c,z.hr);
+  if(nx){var dn=dialOf(nx),dc=dialOf(s);$("narrow").textContent=dn>dc?"▲":dn<dc?"▼":"▶";
+    $("next").style.setProperty("--nz","var(--"+nx.zone+")");
+    $("ntext").textContent="Dial "+dn+"  ·  "+nx.cad+" rpm  ·  "+mmss(nx.dur)+"  ·  "+nx.name;}
+  else{$("narrow").textContent="■";$("next").style.setProperty("--nz","var(--line)");$("ntext").textContent="Finish";}
+  $("nudgeinfo").textContent=S.nudge?("Dial shifted "+(S.nudge>0?"+":"")+S.nudge):"";
+}
+function enterStage(i,spoken){
+  var s=W[i],prev=W[i-1],dir=prev?Math.sign(dialOf(s)-dialOf(prev)):1;
+  changeChime(dir);
+  var r=$("ride");r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash");
+  setTimeout(function(){say(spoken?("Go. Dial "+dialOf(s)+", cadence "+s.cad+"."):describe(s,prev));},750);
+}
+function frame(){
+  if(!R||R.pausedAt)return;
+  var t=elapsedNow(),p=locate(t);
+  if(!p){finish(t);return;}
+  if(p.i!==R.idx){var announced=R.fl["pre"+p.i];R.idx=p.i;paintStage(p);enterStage(p.i,announced);}
+  var s=W[p.i],left=Math.ceil(p.left);
+  $("clock").textContent=mmss(p.left);
+  $("elapsed").textContent=mmss(Math.floor(t))+" done";$("remain").textContent=mmss(TOTAL-t)+" left";
+  $("nlabel").textContent=W[p.i+1]?"Next in "+mmss(p.left):"Then";
+  R.played.style.width=(t/TOTAL*100)+"%";R.dot.style.left=(t/TOTAL*100)+"%";R.dot.style.bottom=Math.min(100,s.pct/1.2*100)+"%";
+  $("ride").classList.toggle("soon",left<=10);
+  var on=AC&&S.voice!=="off"&&S.beat!=="off"&&p.into>=3.5&&left>4&&(S.beat==="all"||p.into<19||(S.beat==="minute"&&p.into%60<10));
+  if(on){var now=AC.currentTime,n=0;if(!R.bn||R.bn<now)R.bn=now+.05;
+    while(R.bn<now+1.2&&n++<8){tone(1400,R.bn-now,.04,.16,"square");R.bn+=60/s.cad;}}
+  else R.bn=0;
+  function once(k,fn){if(!R.fl[k]){R.fl[k]=1;fn();}}
+  var nx=W[p.i+1];
+  if(left<=12&&left>4) once("pre"+(p.i+1),function(){say(nx?("In ten seconds. "+describe(nx,s)):"Ten seconds to the finish.");});
+  if(left<=3&&left>=1) once("t"+p.i+"_"+left,tick);
+  if(s.dur>=240&&p.into>=s.dur/2) once("half"+p.i,function(){if(left>20)say("Halfway. "+sayDur(Math.round(p.left/10)*10)+" left at dial "+dialOf(s)+".");});
+  if(s.dur>=180&&left===60) once("min"+p.i,function(){say("One minute left.");});
+}
+function start(){
+  audio();save();S.nudge=0;W=build(S.type,curDur());TOTAL=W.reduce(function(a,s){return a+s.dur},0);
+  show("ride");drawChart($("rchart"),W);
+  var pl=document.createElement("div");pl.className="played";var dot=document.createElement("div");dot.className="dot";$("rchart").append(pl,dot);
+  R={start:Date.now(),paused:0,pausedAt:0,skip:0,idx:-1,fl:{},played:pl,dot:dot,timer:setInterval(frame,200)};
+  $("pause").textContent="Pause";keepAwake();frame();
+}
+function finish(t){
+  clearInterval(R.timer);var kj=0,acc=0;
+  W.forEach(function(s){var d=Math.max(0,Math.min(s.dur,t-acc));kj+=p85(dialOf(s))*cadF(s.cad)*d/1000;acc+=s.dur;});
+  $("dstats").textContent=mmss(Math.min(t,TOTAL))+" ridden, about "+Math.round(kj)+" kJ planned work"+
+    (S.type==="ftptest"?". Save the ride on the watch and upload the file to Claude for your FTP.":"");
+  R=null;letSleep();show("done");document.body.dataset.zone="z2";
+  changeChime(-1);setTimeout(function(){say("Ride complete. Nice work.")},900);
+}
+$("go").addEventListener("click",start);
+$("again").addEventListener("click",function(){show("setup");renderSetup();});
+$("pause").addEventListener("click",function(){
+  if(!R)return;
+  if(R.pausedAt){R.paused+=Date.now()-R.pausedAt;R.pausedAt=0;this.textContent="Pause";say("Resuming.");}
+  else{R.pausedAt=Date.now();this.textContent="Resume";$("clock").textContent="PAUSED";try{speechSynthesis.cancel()}catch(e){}}
+});
+$("skip").addEventListener("click",function(){if(!R||R.pausedAt)return;var p=locate(elapsedNow());if(p){R.skip+=p.left+.05;frame();}});
+function nudge(n){if(!R)return;S.nudge=Math.max(-8,Math.min(8,S.nudge+n));var p=locate(elapsedNow());if(p){paintStage(p);say("Dial "+dialOf(W[p.i])+".");}}
+$("easier").addEventListener("click",function(){nudge(-1)});
+$("harder").addEventListener("click",function(){nudge(1)});
+var endArmed=0;
+$("end").addEventListener("click",function(){
+  if(!R)return;var b=this;
+  if(endArmed){endArmed=0;b.textContent="End";finish(elapsedNow());return;}
+  endArmed=1;b.textContent="Sure?";setTimeout(function(){endArmed=0;b.textContent="End"},3000);
+});
+function cadBeat(){if(R){var p=locate(elapsedNow());if(p)beat(W[p.i].cad,10);}}
+$("cadtile").addEventListener("click",cadBeat);
+$("cadtile").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();cadBeat();}});
+
+renderSetup();
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});}
+})();
+</script>
+</body>
+</html>
